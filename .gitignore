@@ -1,0 +1,7 @@
+frames/
+gps.json
+district.json
+cameras.demo.bak
+yolov8n.pt
+*.webm
+__pycache__/

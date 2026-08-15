@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🚦 Camera Giao Thông Hà Nội</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #f1f5f9; }
+  header { padding: 14px 20px; background: #1e293b; display: flex; align-items: center; gap: 12px;
+           position: sticky; top: 0; z-index: 1000; }
+  header h1 { font-size: 1.25rem; }
+  header .sub { color: #94a3b8; font-size: .85rem; }
+  #map { height: 380px; width: 100%; z-index: 1; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; padding: 18px; }
+  .card { background: #1e293b; border-radius: 14px; overflow: hidden; border: 2px solid #334155;
+          transition: border-color .2s; cursor: pointer; }
+  .card:hover { border-color: #4ade80; }
+  .card img.cam { width: 100%; height: 190px; object-fit: cover; background: #000; display: block; }
+  .card .info { padding: 10px 14px 12px; }
+  .card .name { font-weight: bold; font-size: 1.05rem; }
+  .card .addr { color: #94a3b8; font-size: .85rem; margin: 4px 0 6px; }
+  .card .addr b { color: #cbd5e1; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: .78rem; font-weight: bold; }
+  .b-free { background: #4ade80; color: #052e16; }
+  .b-normal { background: #fbbf24; color: #451a03; }
+  .b-jam { background: #f87171; color: #450a0a; }
+  .b-wait { background: #475569; color: #e2e8f0; }
+  .coord { color: #64748b; font-size: .75rem; margin-top: 4px; }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f87171;
+              animation: blink 1s infinite; margin-right: 5px; }
+  @keyframes blink { 50% { opacity: .2; } }
+  footer { text-align: center; color: #64748b; font-size: .8rem; padding: 16px; }
+  /* MODAL xem live */
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 2000;
+           align-items: center; justify-content: center; }
+  .modal.open { display: flex; }
+  .modal-box { background: #1e293b; border-radius: 16px; padding: 18px; max-width: 860px; width: 92%; }
+  .modal-box img { width: 100%; border-radius: 10px; background: #000; }
+  .modal-box .m-title { font-size: 1.2rem; font-weight: bold; margin-bottom: 4px; }
+  .modal-box .m-addr { color: #94a3b8; font-size: .9rem; margin-bottom: 10px; }
+  .modal-box .m-close { float: right; background: #334155; border: none; color: #f1f5f9;
+           border-radius: 8px; padding: 6px 14px; cursor: pointer; font-size: .9rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚦 Camera Giao Thông Hà Nội</h1>
+  <span class="sub">Camera quanh bạn theo GPS</span>
+  <button onclick="toggleExtra()" style="margin-left:auto;background:#334155;border:none;color:#f1f5f9;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:.85rem;">👁 Hiện tất cả</button>
+</header>
+
+<div id="map"></div>
+
+<div style="padding: 18px 18px 0;">
+  <h2 style="font-size:1.1rem;margin-bottom:4px;">📍 CAMERA QUANH BẠN — theo GPS <span class="live-dot"></span></h2>
+  <p style="color:#94a3b8;font-size:.85rem;margin-bottom:10px;" id="gps-note">Đang lấy GPS…</p>
+  <div class="grid" id="nearby-grid" style="padding:0 0 6px;"></div>
+</div>
+
+<div id="extra" style="display:none;">
+<div style="padding: 18px 18px 0;">
+  <h2 style="font-size:1.1rem;margin-bottom:4px;">📡 CAMERA THẬT — quét từ iHanoi trên điện thoại <span class="live-dot"></span></h2>
+  <p style="color:#94a3b8;font-size:.85rem;margin-bottom:10px;">Điện thoại đang tự quay vòng xem từng camera (app chính thức, tài khoản của bạn) — ảnh dưới đây là MÀN HÌNH THẬT, cập nhật mỗi vòng quét. Chỉ hiển thị local.</p>
+  <div class="grid" id="live-grid" style="padding:0 0 6px;"></div>
+</div>
+
+<div class="grid" id="grid">
+  {% for c in cameras %}
+  <div class="card" id="card-{{ c.id }}" onclick="openLive('{{ c.id }}', '{{ c.name }}', '{{ c.address }}')">
+    <img class="cam" data-cid="{{ c.id }}" src="/camera/{{ c.id }}/snapshot?t=0" alt="{{ c.name }}">
+    <div class="info">
+      <div class="name">📹 {{ c.name }}
+        {% if c.real %}<span class="badge b-free" style="background:#38bdf8;color:#082f49;">THẬT</span>{% endif %}
+        <span class="badge b-wait" id="badge-{{ c.id }}">đang kiểm tra…</span></div>
+      <div class="addr">📍 Vị trí: <b>{{ c.address }}</b></div>
+      <div class="coord">Tọa độ: {{ "%.4f"|format(c.lat) }}, {{ "%.4f"|format(c.lng) }} · nguồn ảnh: giả lập</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+</div><!-- /#extra -->
+
+<!-- MODAL XEM LIVE -->
+<div class="modal" id="modal" onclick="if(event.target===this)closeLive()">
+  <div class="modal-box">
+    <button class="m-close" onclick="closeLive()">✖ Đóng</button>
+    <div class="m-title" id="m-title"></div>
+    <div class="m-addr" id="m-addr"></div>
+    <img id="m-stream" src="" alt="live">
+  </div>
+</div>
+
+<footer>Prototype — ảnh đang giả lập. Khi có API camera thật (iHanoi/Sở GTVT), chỉ cần đổi "source" trong cameras.json thành URL ảnh.</footer>
+
+<script>
+// ===== BẢN ĐỒ =====
+const map = L.map('map').setView([21.0285, 105.832], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  { attribution: '© OpenStreetMap' }).addTo(map);
+
+const cameras = {{ cameras | tojson }};
+cameras.forEach(c => {
+  const m = L.marker([c.lat, c.lng]).addTo(map)
+    .bindPopup(`<b>${c.name}</b><br>📍 ${c.address}<br><small>${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</small>`);
+  m.on('click', () => document.getElementById('card-' + c.id).scrollIntoView({ behavior: 'smooth', block: 'center' }));
+});
+
+// ===== HIỆN/TẮT CÁC PHẦN KHÁC (chỉ giữ Camera quanh bạn) =====
+let extraVisible = false;
+function toggleExtra() {
+  extraVisible = !extraVisible;
+  document.getElementById('extra').style.display = extraVisible ? '' : 'none';
+  document.querySelector('header button').textContent = extraVisible ? '🙈 Ẩn bớt' : '👁 Hiện tất cả';
+  if (extraVisible) { refreshCams(); renderLive(); }
+}
+
+// ===== LƯỚI ẢNH: refresh mỗi 4 giây (như camera thật) — tránh nghẽn kết nối =====
+function refreshCams() {
+  if (!extraVisible) return;
+  const t = Date.now();
+  document.querySelectorAll('img.cam[data-cid]').forEach(img => {
+    img.src = '/camera/' + img.dataset.cid + '/snapshot?t=' + t;
+  });
+}
+setInterval(refreshCams, 4000);
+
+// ===== TRẠNG THÁI ÙN TẮC (20s/lần) =====
+function loadStatus(cid) {
+  fetch('/camera/' + cid + '/status').then(r => r.json()).then(j => {
+    const b = document.getElementById('badge-' + cid);
+    if (!b) return;
+    const cls = j.level === 'jam' ? 'b-jam' : (j.level === 'normal' ? 'b-normal' : 'b-free');
+    b.className = 'badge ' + cls;
+    b.textContent = j.label + ' · ' + j.score + '/100';
+  }).catch(() => {});
+}
+cameras.forEach(c => loadStatus(c.id));
+setInterval(() => { if (extraVisible) cameras.forEach(c => loadStatus(c.id)); }, 20000);
+
+// ===== GPS: CAMERA QUANH BẠN =====
+const nearbyGrid = document.getElementById('nearby-grid');
+const gpsNote = document.getElementById('gps-note');
+let myMarker = null;
+function fmtDist(m) { return m < 1000 ? m + 'm' : (m / 1000).toFixed(1) + 'km'; }
+function renderNearby() {
+  fetch('/api/gps').then(r => r.json()).then(g => {
+    if (!g.lat) { gpsNote.textContent = '⚠️ Chưa có GPS — ra ngoài trời để điện thoại định vị.'; return; }
+    const fresh = g.fresh ? 'GPS mới' : 'GPS cũ (' + Math.round((Date.now()/1000 - g.ts)/60) + ' phút trước)';
+    gpsNote.textContent = `📍 Bạn: ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} · sai số ${Math.round(g.hacc)}m · ${fresh}`;
+    if (myMarker) map.removeLayer(myMarker);
+    myMarker = L.marker([g.lat, g.lng], { icon: L.divIcon({ className: '', html: '<div style="width:16px;height:16px;background:#ef4444;border:3px solid #fff;border-radius:50%;box-shadow:0 0 12px #ef4444;"></div>', iconSize: [16, 16] }) }).addTo(map).bindPopup('📍 Bạn đang ở đây');
+    return fetch('/api/nearby?lat=' + g.lat + '&lng=' + g.lng).then(r => r.json());
+  }).then(list => {
+    if (!list) return;
+    nearbyGrid.innerHTML = '';
+    list.forEach(c => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.onclick = () => openLive(c.id, c.name, c.address + ' · cách bạn ' + fmtDist(c.distance_m));
+      card.innerHTML = `<img class="cam" src="/camera/${c.id}/snapshot?t=${Date.now()}" alt="${c.name}">
+        <div class="info">
+          <div class="name">📹 ${c.name} <span class="badge b-free" style="background:#38bdf8;color:#082f49;">THẬT</span></div>
+          <div class="addr">📍 <b>${c.address}</b></div>
+          <div class="coord">📏 Cách bạn ${fmtDist(c.distance_m)}</div>
+        </div>`;
+      nearbyGrid.appendChild(card);
+    });
+  }).catch(() => {});
+}
+renderNearby();
+setInterval(renderNearby, 15000);
+
+// ===== CAMERA THẬT (từ điện thoại) =====
+const liveGrid = document.getElementById('live-grid');
+const liveCards = {};
+function ageText(ts) {
+  const s = Math.max(0, Math.floor((Date.now() / 1000) - ts));
+  return s < 90 ? s + 's trước' : Math.floor(s / 60) + ' phút trước';
+}
+function renderLive() {
+  if (!extraVisible) return;
+  fetch('/api/live-cameras').then(r => r.json()).then(list => {
+    list.forEach(cam => {
+      if (liveCards[cam.slug]) {
+        liveCards[cam.slug].img.src = '/realframe/' + cam.slug + '?t=' + Date.now();
+        liveCards[cam.slug].age.textContent = '🕒 ' + ageText(cam.ts);
+        return;
+      }
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.onclick = () => openReal(cam);
+      const an = cam.analysis || {};
+      const cls = an.level === 'jam' ? 'b-jam' : (an.level === 'normal' ? 'b-normal' : (an.level === 'unknown' ? 'b-wait' : 'b-free'));
+      const badge = an.label
+        ? `<span class="badge ${cls}">${an.label} · ${an.count} xe</span>` : '';
+      card.innerHTML = `<img class="cam" alt="${cam.name}">
+        <div class="info">
+          <div class="name">📹 ${cam.name} <span class="badge b-free" style="background:#f87171;color:#fff;">LIVE</span> ${badge}</div>
+          <div class="addr">📍 <b>${cam.address || '—'}</b></div>
+          <div class="coord age"></div>
+        </div>`;
+      const img = card.querySelector('img');
+      img.src = '/realframe/' + cam.slug + '?t=' + Date.now();
+      card.querySelector('.age').textContent = '🕒 ' + ageText(cam.ts);
+      liveCards[cam.slug] = { card, img, age: card.querySelector('.age') };
+      liveGrid.appendChild(card);
+    });
+  }).catch(() => {});
+}
+renderLive();
+setInterval(renderLive, 8000);
+
+// ===== XEM ẢNH CAMERA THẬT (đã chụp) =====
+function openReal(cam) {
+  const an = cam.analysis || {};
+  document.getElementById('m-title').textContent = '📹 ' + cam.name;
+  document.getElementById('m-addr').textContent =
+    '📍 ' + (cam.address || '—') + ' · ' + (an.label || '?') + ' (' + (an.count ?? '?') + ' xe) · ' + ageText(cam.ts);
+  document.getElementById('m-stream').src = '/realframe/' + cam.slug;
+  document.getElementById('modal').classList.add('open');
+}
+
+// ===== XEM LIVE (1 kết nối MJPEG duy nhất) =====
+function openLive(cid, name, addr) {
+  document.getElementById('m-title').textContent = '📹 ' + name;
+  document.getElementById('m-addr').textContent = '📍 ' + addr;
+  document.getElementById('m-stream').src = '/camera/' + cid + '/stream';
+  document.getElementById('modal').classList.add('open');
+}
+function closeLive() {
+  document.getElementById('modal').classList.remove('open');
+  document.getElementById('m-stream').src = '';
+}
+</script>
+</body>
+</html>
